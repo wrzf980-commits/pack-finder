@@ -2,10 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pack Finder</title>
-<link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#c2571a">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="claude:search" content="Backpack inventory app. Add bags, compartments and items with photos and descriptions, scan a QR tag on a zipper to see what is inside, and download two-color 3D-printable QR tag files. Like a packing list or gear tracker.">
 <style>
 :root{--bg:#f4f3ef;--card:#fff;--tx:#1b1b19;--mu:#6a6963;--ac:#c2571a;--bd:#dcd8cf;--bt:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171716;--card:#242422;--tx:#eeede8;--mu:#a2a19a;--ac:#f08a4b;--bd:#3b3a36;--bt:#1b1b19}}
@@ -12532,17 +12529,40 @@ const dl=async(blob,name)=>{
   if(DLC){try{await DLC.save({filename:name,data:blob})}catch(e){if(!e||e.code!="declined")toast("Could not save the file here")}return}
   const a=h("a",{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();a.remove();
 };
-function stlBuf(qr,mod,base,hgt){
-  const n=qr.getModuleCount(),Q=2,W=(n+2*Q)*mod,H=W,T=9,tr=[];
-  const box=(x0,y0,z0,x1,y1,z1)=>{const v=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]];
-    [[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]].forEach(f=>tr.push([v[f[0]],v[f[1]],v[f[2]]],[v[f[0]],v[f[2]],v[f[3]]]))};
-  box(0,0,0,W,H,base);                                   // base plate
-  box(-T,0,0,-T+2.5,H,base);box(-3.5,0,0,0,H,base);      // tab with a slot for the zipper pull
-  box(-T+2.5,0,0,-3.5,H/2-3.5,base);box(-T+2.5,H/2+3.5,0,-3.5,H,base);
-  for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(qr.isDark(r,c))box((c+Q)*mod,(n-1-r+Q)*mod,base,(c+Q+1)*mod,(n-r+Q)*mod,base+hgt);
-  const buf=new ArrayBuffer(84+tr.length*50),dv=new DataView(buf);dv.setUint32(80,tr.length,true);
-  tr.forEach((t,i)=>{let o=84+i*50+12;t.forEach(p=>p.forEach(x=>{dv.setFloat32(o,x,true);o+=4}))});
-  return buf;
+function zipStore(files){
+  const enc=new TextEncoder(),crc=d=>{let c=-1;for(const x of d){c^=x;for(let k=0;k<8;k++)c=(c>>>1)^(0xEDB88320&-(c&1))}return(c^-1)>>>0};
+  const le=a=>new Uint8Array(a.flatMap(([v,n])=>Array.from({length:n},(_,i)=>(v>>>(8*i))&255)));
+  const out=[],dir=[];let off=0;
+  for(const[name,data]of files){const nm=enc.encode(name),d=typeof data=="string"?enc.encode(data):data,
+    info=[[20,2],[0,2],[0,2],[0,2],[33,2],[crc(d),4],[d.length,4],[d.length,4],[nm.length,2],[0,2]];
+    out.push(le([[0x04034b50,4],...info]),nm,d);
+    dir.push(le([[0x02014b50,4],[20,2],...info,[0,2],[0,2],[0,2],[0,4],[off,4]]),nm);off+=30+nm.length+d.length}
+  const size=dir.reduce((a,x)=>a+x.length,0),all=[...out,...dir,le([[0x06054b50,4],[0,2],[0,2],[files.length,2],[files.length,2],[size,4],[off,4],[0,2]])];
+  const r=new Uint8Array(all.reduce((a,x)=>a+x.length,0));let p=0;for(const x of all){r.set(x,p);p+=x.length}return r;
+}
+function tag3mf(qr,mod,base,hgt,name){
+  const n=qr.getModuleCount(),Q=2,H=(n+2*Q)*mod,T=9,num=x=>+x.toFixed(4);
+  const mesh=boxes=>{const V=[],F=[],id=new Map();
+    const vx=p=>{const k=p.map(num).join(" ");if(!id.has(k)){id.set(k,V.length);V.push(p.map(num))}return id.get(k)};
+    for(const[x0,y0,z0,x1,y1,z1]of boxes){const v=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]].map(vx);
+      for(const f of[[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]])F.push([v[f[0]],v[f[1]],v[f[2]]],[v[f[0]],v[f[2]],v[f[3]]])}
+    return"<mesh><vertices>"+V.map(p=>`<vertex x="${p[0]}" y="${p[1]}" z="${p[2]}"/>`).join("")+"</vertices><triangles>"+F.map(t=>`<triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`).join("")+"</triangles></mesh>"};
+  const black=[[0,0,0,H,H,base],[-T,0,0,-T+2.5,H,base],[-3.5,0,0,0,H,base],[-T+2.5,0,0,-3.5,H/2-3.5,base],[-T+2.5,H/2+3.5,0,-3.5,H,base]];
+  const white=[];
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(qr.isDark(r,c)){let e=c;while(e+1<n&&qr.isDark(r,e+1))e++;
+    white.push([(c+Q)*mod,(n-1-r+Q)*mod,base,(e+Q+1)*mod,(n-r+Q)*mod,base+hgt]);c=e}
+  const head='<?xml version="1.0" encoding="UTF-8"?>';
+  const model=head+'<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>'
+    +'<basematerials id="10"><base name="Black PETG" displaycolor="#000000"/><base name="White PETG" displaycolor="#FFFFFF"/></basematerials>'
+    +`<object id="1" name="black base" type="model" pid="10" pindex="0">${mesh(black)}</object>`
+    +`<object id="2" name="white QR" type="model" pid="10" pindex="1">${mesh(white)}</object>`
+    +`<object id="3" name="${name}" type="model"><components><component objectid="1"/><component objectid="2"/></components></object>`
+    +'</resources><build><item objectid="3" transform="1 0 0 0 1 0 0 0 1 120 110 0"/></build></model>';
+  const part=(i,nm,e)=>`<part id="${i}" subtype="normal_part"><metadata key="name" value="${nm}"/><metadata key="extruder" value="${e}"/></part>`;
+  const cfg=head+`<config><object id="3"><metadata key="name" value="${name}"/><metadata key="extruder" value="1"/>${part(1,"black base",1)}${part(2,"white QR",2)}</object></config>`;
+  return zipStore([["[Content_Types].xml",head+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'],
+    ["_rels/.rels",head+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'],
+    ["3D/3dmodel.model",model],["Metadata/model_settings.config",cfg]]);
 }
 function tagM(b,k){
   const txt="BP-"+b.code+"-"+(k?k.num:0),qr=qrcode(0,"M");qr.addData(txt);qr.make();
@@ -12551,8 +12571,8 @@ function tagM(b,k){
     sv.innerHTML=qr.createSvgTag({cellSize:6,margin:0,scalable:true});
     c.append(h("h3",{},k?b.name+" › #"+k.num+" "+k.name:b.name+": main bag tag"),sv,h("p",{class:"mu"},(k?"":"Scanning this opens the whole bag. ")+"Tag code: "+txt),
       h("label",{},"QR module size (mm)"),m,h("label",{},"Base thickness (mm)"),bs,h("label",{},"Raised QR height (mm)"),t,
-      btn("⬇ Download STL for 3D printing",()=>dl(new Blob([stlBuf(qr,+m.value||1.2,+bs.value||1.2,+t.value||.8)],{type:"model/stl"}),"tag-"+txt+".stl")),
-      h("p",{class:"mu"},"Print flat with the QR facing up. Change filament at the layer where the base ends, so the QR prints dark on a light base. Test-scan before attaching it. The tag is about 30 mm wide plus a 9 mm tab."),btn("Close",close,1));
+      btn("⬇ Download 2-color 3MF (zip)",()=>{const nm="tag-"+txt;dl(new Blob([zipStore([[nm+".3mf",tag3mf(qr,+m.value||1.2,+bs.value||1.2,+t.value||.8,nm)]])],{type:"application/zip"}),nm+".zip")}),
+      h("p",{class:"mu"},"Unzip, then open the 3MF in your slicer. Set the base to black PETG and the QR to white PETG (filaments 1 and 2). Print flat with the QR facing up and test-scan it before attaching. The tag is about 30 mm wide plus a 9 mm tab."),btn("Close",close,1));
   });
 }
 // ---- scanning ----
@@ -12566,9 +12586,19 @@ function scan(){modal((c,close)=>{
     let code=null;for(const mx of [1000,1600,600]){const s=Math.min(1,mx/Math.max(im.width,im.height)),cv=document.createElement("canvas");cv.width=im.width*s;cv.height=im.height*s;const x=cv.getContext("2d");x.drawImage(im,0,0,cv.width,cv.height);code=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);if(code)break}
     if(!code)msg.textContent="No QR code found. Get closer and try again.";else done(code.data)};
   c.append(h("h3",{},"Scan a tag"),v,msg,h("div",{class:"row"},btn("Use a photo instead",()=>f.click(),1),btn("Cancel",()=>{stop();close()},1)),f);
-  (navigator.mediaDevices?navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}}):Promise.reject()).then(s=>{if(!on){s.getTracks().forEach(x=>x.stop());return}stream=s;v.srcObject=s;v.play();
+  (navigator.mediaDevices?navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}},audio:false}):Promise.reject({name:"no camera API"})).then(async st=>{
+    if(!on){st.getTracks().forEach(x=>x.stop());return}
+    stream=st;v.srcObject=st;try{await v.play()}catch(e){}
+    msg.textContent="Point the camera at a tag, about 15 to 25 cm away…";
+    let bd=null;try{if("BarcodeDetector" in window)bd=new BarcodeDetector({formats:["qr_code"]})}catch(e){}
     const cv=document.createElement("canvas"),x=cv.getContext("2d",{willReadFrequently:true});
-    const tick=()=>{if(!on)return;if(v.videoWidth){cv.width=v.videoWidth;cv.height=v.videoHeight;x.drawImage(v,0,0);const r=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);if(r&&done(r.data))return}setTimeout(tick,200)};tick()}).catch(()=>{msg.textContent="Live camera is not available here. Use a photo instead."});
+    const tick=async()=>{if(!on)return;
+      if(v.videoWidth){let txt=null;
+        try{if(bd){const r=await bd.detect(v);if(r.length)txt=r[0].rawValue}}catch(e){bd=null}
+        if(!txt){const sc=Math.min(1,800/Math.max(v.videoWidth,v.videoHeight));cv.width=v.videoWidth*sc;cv.height=v.videoHeight*sc;x.drawImage(v,0,0,cv.width,cv.height);const r=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);if(r)txt=r.data}
+        if(txt&&done(txt))return}
+      setTimeout(tick,150)};
+    tick()}).catch(e=>{msg.textContent="Live camera is not available ("+((e&&e.name)||"error")+"). Use a photo instead."});
 })}
 // ---- backup ----
 function backupM(){modal((c,close)=>{
@@ -12585,4 +12615,4 @@ function backupM(){modal((c,close)=>{
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
   render();if(!DB)toast("Storage is unavailable here. Use Backup often.");
 })();
-</script><script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))</script></body></html>
+</script></body></html>
